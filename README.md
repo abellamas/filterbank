@@ -10,7 +10,7 @@ from filterbank import FilterBank
 
 fb = FilterBank(sr=44100, bands='1/3')
 
-# Leq por banda — IEC 61260 compliant (usa sosfiltfilt con Butterworth)
+# Leq por banda — IEC 61260 compliant (sosfilt de una pasada, Butterworth)
 freqs, levels = fb.leq(signal, method='iir')
 
 # Leq por banda — rápido (bandas rectangulares via FFT)
@@ -38,8 +38,8 @@ print(fb.center_freqs_exact)     # valores exactos usados en los filtros
 
 | Resolución | Orden |
 |---|---|
-| 1/1 | 4 |
-| 1/3 | 6 |
+| 1/1 | 3 (6 polos) |
+| 1/3 | 4 (8 polos) |
 | 1/6 | 8 |
 | 1/12 | 12 |
 | 1/24 | 16 |
@@ -49,7 +49,7 @@ print(fb.center_freqs_exact)     # valores exactos usados en los filtros
 Las bandas 1/1 y 1/3 usan las frecuencias nominales IEC 61260-1. Las resoluciones más finas (1/6 a 1/24) se generan con la fórmula exacta:
 
 ```
-f_c(n) = 1000 · 2^(n/N)
+f_m = 1000 · G^(x/b)  (b impar)    f_m = 1000 · G^((2x+1)/(2b))  (b par),  G = 10^(3/10)  [base 10, §5.4]
 ```
 
 donde `N` es el denominador de la resolución. Si `f_c` cae dentro del 2% de un nominal IEC conocido, se usa el nominal; en caso contrario se redondea a 3 cifras significativas.
@@ -58,8 +58,8 @@ Para 1/3 de octava entre 20 Hz y 20 kHz resultan **31 bandas**.
 
 Los bordes de cada banda son:
 ```
-f_lo = f_c / 2^(1/(2N))
-f_hi = f_c × 2^(1/(2N))
+f_lo = f_c / G^(1/(2N))
+f_hi = f_c × G^(1/(2N))
 ```
 
 ## Decimación por grupos
@@ -89,7 +89,9 @@ Calcula el Leq por banda para una señal 1D.
 
 **Retorna:** `(freqs, levels)` — arrays de shape `(n_bands,)`.
 
-El método `'iir'` aplica `sosfiltfilt` (Butterworth zero-phase) sobre la señal decimada. El método `'fft'` suma la potencia espectral dentro de los bordes de cada banda.
+El método `'iir'` aplica `sosfilt` (una pasada, para cumplir la Tabla 1 clase 1; `butter(N, bandpass)` da 2N polos) sobre la señal decimada y descarta el transitorio inicial (~10/B s). Chequeo: `python check_iec61260.py`.
+
+![Respuesta del banco 1/3, sr 48 kHz](filterbank_response.png) El método `'fft'` suma la potencia espectral dentro de los bordes de cada banda.
 
 ### `leq_global(signal, p_ref=20e-6, method='iir')`
 

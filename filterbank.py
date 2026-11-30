@@ -6,7 +6,7 @@ Uses staged decimation for numerical stability across 20 Hz – 20 kHz.
 """
 
 import numpy as np
-from scipy.signal import butter, sosfiltfilt, decimate as _scipy_decimate
+from scipy.signal import butter, sosfilt, decimate as _scipy_decimate
 
 # ── IEC 61260-1 nominal center frequencies ────────────────────────────────────
 
@@ -24,7 +24,11 @@ _ALL_IEC_NOMINALS = set(_NOMINAL_OCTAVE + _NOMINAL_THIRD)
 # ── Default filter order per band resolution N ────────────────────────────────
 # Narrower bands require higher order to maintain adequate selectivity.
 
-_DEFAULT_ORDER = {1: 4, 3: 6, 6: 8, 12: 12, 24: 16}
+# butter(N, bandpass) en scipy da 2N polos: N=3 -> 6 polos (1/1), N=4 -> 8 polos (1/3).
+_DEFAULT_ORDER = {1: 3, 3: 4, 6: 8, 12: 12, 24: 16}
+
+# IEC 61260-1 §5.4: base 10, G = 10^(3/10)
+_G = 10 ** (3 / 10)
 
 # ── Decimation groups ─────────────────────────────────────────────────────────
 # (max_nominal_fc, [staged decimation factors])
@@ -74,8 +78,8 @@ class FilterBank:
     """
     Fractional octave filter bank with IEC 61260-1 compliance.
 
-    - 1/1 and 1/3 octave: IEC 61260-1 nominal frequencies + base-2 exact values
-    - 1/6, 1/12, 1/24:    generated via base-2 formula; IEC nominals reused where
+    - 1/1 and 1/3 octave: IEC 61260-1 nominal frequencies + base-10 exact values
+    - 1/6, 1/12, 1/24:    generated via base-10 formula (IEC 61260-1 §5.4); IEC nominals reused where
                           they match within 2%, otherwise rounded to 3 sig figs
 
     Uses staged decimation for low-frequency numerical stability.
@@ -107,7 +111,7 @@ class FilterBank:
         self.order = order if order is not None else _DEFAULT_ORDER[self.N]
 
         # Band edge: f_lo = f_c / edge,  f_hi = f_c × edge
-        self._edge = 2 ** (1 / (2 * self.N))
+        self._edge = _G ** (1 / (2 * self.N))
 
         self.center_freqs_exact, self.center_freqs_nominal = \
             self._compute_center_freqs(fmin, fmax)
@@ -119,14 +123,12 @@ class FilterBank:
 
     def _compute_center_freqs(self, fmin, fmax):
         N = self.N
-        # Generate candidate n indices with margin
-        n_min = int(np.floor(N * np.log2(fmin / 1000))) - 1
-        n_max = int(np.ceil(N * np.log2(fmax / 1000)))  + 1
-
         exact   = []
         nominal = []
-        for n in range(n_min, n_max + 1):
-            fe   = 1000.0 * 2 ** (n / N)
+        for x in range(-6 * N - 1, 5 * N + 2):
+            # IEC 61260-1 §5.4: b impar -> x/b ; b par -> (2x+1)/(2b)
+            e    = x / N if N % 2 else (2 * x + 1) / (2 * N)
+            fe   = 1000.0 * _G ** e
             fn   = _to_nominal(fe)
             # Keep only bands whose nominal falls within [fmin, fmax]
             if fmin * 0.99 <= fn <= fmax * 1.01:
@@ -189,7 +191,12 @@ class FilterBank:
         for group in self._groups:
             sig_dec = self._decimate(signal, group['dec_stages'])
             for f_nom in group['freqs']:
-                filtered           = sosfiltfilt(group['filters'][f_nom], sig_dec)
+                filtered = sosfilt(group['filters'][f_nom], sig_dec)
+                # ponytail: sosfilt (1 pasada; filtfilt elevaria |H| al cuadrado y violaria la
+                # Tabla 1 clase 1). Se descarta el transitorio (~10/B s, tope: mitad de la senal).
+                B        = f_nom * (self._edge - 1 / self._edge)
+                n_skip   = min(int(10 * group['sr_work'] / B), len(filtered) // 2)
+                filtered = filtered[n_skip:]
                 rms                = np.sqrt(np.mean(filtered ** 2))
                 levels[idx[f_nom]] = 20 * np.log10(rms / p_ref + 1e-12)
 
