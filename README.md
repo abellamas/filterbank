@@ -34,7 +34,7 @@ print(fb.center_freqs_exact)     # valores exactos usados en los filtros
 | `fmax` | float | 20000 | Frecuencia central máxima en Hz |
 | `order` | int o None | Auto | Orden del filtro Butterworth. Si es None, se usa el orden por defecto según resolución. |
 
-Órdenes por defecto:
+`butter(N, bandpass)` de scipy da 2N polos (N=4 en 1/3 son 8 polos). Órdenes por defecto:
 
 | Resolución | Orden |
 |---|---|
@@ -116,7 +116,14 @@ freqs, levels = fb.leq(signal, method='iir')
 
 ```python
 repr(fb)
-# FilterBank(bands='1/3', sr=44100, order=6, n_bands=31, fmin=20, fmax=20000)
+# FilterBank(bands='1/3', sr=44100, order=4, n_bands=31, fmin=20, fmax=20000)
 ```
 
 Al construir, se imprime un resumen de los grupos de decimación con sus rangos de frecuencia y sr_work, útil para verificar la configuración.
+
+
+## Respuesta en magnitud (1/3, sr 48 kHz)
+
+![Respuesta del banco](filterbank_response.png)
+
+Chequeo IEC 61260-1 clase 1: `python check_iec61260.py`. Figura: `python plot_filterbank.py`.
